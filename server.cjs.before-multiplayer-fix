@@ -1,0 +1,152 @@
+const { createServer } = require('http');
+const { Server } = require('socket.io');
+
+const httpServer = createServer();
+
+const io = new Server(httpServer, {
+  cors: { origin: '*' },
+  maxHttpBufferSize: 1e5
+});
+
+const PORT = 3001;
+const MAX_PLAYERS = 5;
+
+function cleanName(value) {
+  return String(value || 'Cowboy')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, 18) || 'Cowboy';
+}
+
+io.on('connection', (socket) => {
+  socket.on('joinRoom', (data = {}, callback = () => {}) => {
+    const room = String(data.room || 'wild-west')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 24) || 'wild-west';
+
+    const members = io.sockets.adapter.rooms.get(room);
+
+    if (members && members.size >= MAX_PLAYERS) {
+      callback({ ok: false, error: 'ROOM_FULL' });
+      return;
+    }
+
+    const player = {
+      id: socket.id,
+      name: cleanName(data.name),
+      character: 'sheriff',
+      horse: 'western-horse',
+      position: { x: 0, y: 0, z: 0 },
+      rotation: 0
+    };
+
+    socket.data.room = room;
+    socket.data.player = player;
+    socket.join(room);
+
+    const existing = [...(members || [])]
+      .filter(id => id !== socket.id)
+      .map(id => {
+        const s = io.sockets.sockets.get(id);
+        return s ? s.data.player : null;
+      })
+      .filter(Boolean);
+
+    callback({
+      ok: true,
+      id: socket.id,
+      room,
+      players: existing
+    });
+
+    socket.to(room).emit('playerJoined', player);
+
+    console.log(`${player.name} joined ${room}`);
+  });
+
+  socket.on('playerMove', (data = {}) => {
+    const room = socket.data.room;
+    const player = socket.data.player;
+    if (!room || !player) return;
+
+    const x = Number(data.x);
+    const y = Number(data.y);
+    const z = Number(data.z);
+    const rotation = Number(data.rotation);
+
+    if (![x, y, z, rotation].every(Number.isFinite)) return;
+
+    player.position = {
+      x: Math.max(-10000, Math.min(10000, x)),
+      y: Math.max(-100, Math.min(1000, y)),
+      z: Math.max(-10000, Math.min(10000, z))
+    };
+
+    player.rotation = rotation;
+
+    socket.to(room).volatile.emit('playerMoved', {
+      id: socket.id,
+      position: player.position,
+      rotation
+    });
+  });
+
+  socket.on('chatMessage', (data = {}) => {
+    const room = socket.data.room;
+    const player = socket.data.player;
+    if (!room || !player) return;
+
+    const message = String(data.message || '').trim().slice(0, 300);
+    if (!message) return;
+
+    io.to(room).emit('chatMessage', {
+      id: socket.id,
+      name: player.name,
+      message,
+      time: Date.now()
+    });
+  });
+
+  socket.on('voiceSignal', (data = {}) => {
+    const room = socket.data.room;
+    if (!room) return;
+
+    const target = data.target;
+    const signal = data.signal;
+
+    if (!signal || typeof signal !== 'object') return;
+
+    if (target && io.sockets.sockets.has(target)) {
+      const recipient = io.sockets.sockets.get(target);
+      if (recipient.data.room === room) {
+        recipient.emit('voiceSignal', {
+          from: socket.id,
+          signal
+        });
+      }
+    } else {
+      socket.to(room).emit('voiceSignal', {
+        from: socket.id,
+        signal
+      });
+    }
+  });
+
+  socket.on('disconnect', () => {
+    const room = socket.data.room;
+    const player = socket.data.player;
+
+    if (room && player) {
+      socket.to(room).emit('playerLeft', {
+        id: socket.id,
+        name: player.name
+      });
+      console.log(`${player.name} left ${room}`);
+    }
+  });
+});
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Wild West server running on port ${PORT}`);
+  console.log(`Room capacity: ${MAX_PLAYERS}`);
+});
