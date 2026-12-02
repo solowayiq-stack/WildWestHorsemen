@@ -26,12 +26,7 @@ const MIME_TYPES = {
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
-  '.mp4': 'video/mp4',
-  '.webm': 'video/webm',
-  '.wasm': 'application/wasm',
-  '.hdr': 'application/octet-stream',
-  '.ktx': 'application/octet-stream',
-  '.ktx2': 'application/octet-stream'
+  '.wasm': 'application/wasm'
 };
 
 function sendFile(req, res, filePath) {
@@ -42,8 +37,9 @@ function sendFile(req, res, filePath) {
       return;
     }
 
-    const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()]
-      || 'application/octet-stream';
+    const contentType =
+      MIME_TYPES[path.extname(filePath).toLowerCase()] ||
+      'application/octet-stream';
 
     res.writeHead(200, {
       'Content-Type': contentType,
@@ -66,14 +62,17 @@ const httpServer = createServer((req, res) => {
   if (req.url && req.url.startsWith('/socket.io/')) return;
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(405);
     res.end('Method not allowed');
     return;
   }
 
   let pathname;
+
   try {
-    pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    pathname = decodeURIComponent(
+      new URL(req.url, 'http://localhost').pathname
+    );
   } catch {
     res.writeHead(400);
     res.end('Bad request');
@@ -81,19 +80,23 @@ const httpServer = createServer((req, res) => {
   }
 
   if (pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(200);
     res.end('ok');
     return;
   }
 
   if (!fs.existsSync(DIST_DIR)) {
-    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Build folder not found. Run npm run build first.');
+    res.writeHead(503);
+    res.end('Build folder not found');
     return;
   }
 
   const safePath = path.resolve(DIST_DIR, `.${pathname}`);
-  if (!safePath.startsWith(DIST_DIR + path.sep) && safePath !== DIST_DIR) {
+
+  if (
+    !safePath.startsWith(DIST_DIR + path.sep) &&
+    safePath !== DIST_DIR
+  ) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -110,7 +113,6 @@ const httpServer = createServer((req, res) => {
       return;
     }
 
-    // Client-side routes fall back to the Vite entry page.
     if (!path.extname(pathname)) {
       sendFile(req, res, path.join(DIST_DIR, 'index.html'));
       return;
@@ -186,13 +188,16 @@ io.on('connection', (socket) => {
   socket.on('playerMove', (data = {}) => {
     const room = socket.data.room;
     const player = socket.data.player;
+
     if (!room || !player) return;
 
     function safePosition(value, fallback) {
       const x = Number(value?.x);
       const y = Number(value?.y);
       const z = Number(value?.z);
+
       if (![x, y, z].every(Number.isFinite)) return fallback;
+
       return {
         x: Math.max(-10000, Math.min(10000, x)),
         y: Math.max(-100, Math.min(1000, y)),
@@ -209,12 +214,21 @@ io.on('connection', (socket) => {
       oldPlayer
     );
 
-    player.horsePosition = safePosition(data.horsePosition, oldHorse);
+    player.horsePosition = safePosition(
+      data.horsePosition,
+      oldHorse
+    );
 
-    const playerRotation = Number(data.playerRotation ?? data.rotation ?? 0);
-    const horseRotation = Number(data.horseRotation ?? data.rotation ?? 0);
+    const playerRotation =
+      Number(data.playerRotation ?? data.rotation ?? 0);
 
-    if (!Number.isFinite(playerRotation) || !Number.isFinite(horseRotation)) return;
+    const horseRotation =
+      Number(data.horseRotation ?? data.rotation ?? 0);
+
+    if (
+      !Number.isFinite(playerRotation) ||
+      !Number.isFinite(horseRotation)
+    ) return;
 
     player.playerRotation = playerRotation;
     player.horseRotation = horseRotation;
@@ -242,9 +256,13 @@ io.on('connection', (socket) => {
   socket.on('chatMessage', (data = {}) => {
     const room = socket.data.room;
     const player = socket.data.player;
+
     if (!room || !player) return;
 
-    const message = String(data.message || '').trim().slice(0, 300);
+    const message = String(data.message || '')
+      .trim()
+      .slice(0, 300);
+
     if (!message) return;
 
     io.to(room).emit('chatMessage', {
@@ -257,6 +275,7 @@ io.on('connection', (socket) => {
 
   socket.on('voiceSignal', (data = {}) => {
     const room = socket.data.room;
+
     if (!room) return;
 
     const target = data.target;
@@ -266,6 +285,7 @@ io.on('connection', (socket) => {
 
     if (target && io.sockets.sockets.has(target)) {
       const recipient = io.sockets.sockets.get(target);
+
       if (recipient.data.room === room) {
         recipient.emit('voiceSignal', {
           from: socket.id,
@@ -289,6 +309,7 @@ io.on('connection', (socket) => {
         id: socket.id,
         name: player.name
       });
+
       console.log(`${player.name} left ${room}`);
     }
   });
